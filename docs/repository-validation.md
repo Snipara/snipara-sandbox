@@ -92,7 +92,9 @@ isolation evidence.
 Inputs are copied from a filtered snapshot including authorized uncommitted
 files, not just a commit. `.git`, `.snipara`, environments, common credential
 files, keys and generated dependencies are excluded. All symlinks, hardlinks and special
-files in included sources are refused. Do not keep credentials in ordinary source
+files in included sources are refused. Web build outputs and caches are left out too:
+`.next`, `.turbo`, `.vercel`, `playwright-report`, `test-results` and `storybook-static`,
+at any depth, like `node_modules`, `dist` and `build`. Do not keep credentials in ordinary source
 files; the filtering policy cannot identify all private content automatically.
 Snapshots preserve empty directories and normalize copied permissions for the
 container user, independently of host umask. Streaming descriptor traversal runs
@@ -185,8 +187,18 @@ directory under `/work` for that command (`TMPDIR=/work/.tmp`), keeping `/tmp` f
 ## Profile names
 
 A request's `profile` is `python`, `node` or `mixed`. `validation prepare --profile` takes a catalogue name
-(`python-ci`, `node-ci`; list them with `validation profiles`) and writes the matching request profile: a request
-prepared with `--profile python-ci` records `"profile": "python"`.
+(`python-ci`, `node-ci`, `web-app-ci`; list them with `validation profiles`) and writes the matching request profile: a
+request prepared with `--profile python-ci` records `"profile": "python"`. Each catalogue entry also gives the limits
+`prepare` writes into the request.
+
+`web-app-ci` is for a React app (Next.js, Vite): its tests, types, lint and production build. It checks that the image
+resolves `react`, `react-dom`, `typescript` and `eslint` from its working directory (install the project's locked
+dependencies at `/node_modules`, for example), and does not require `tsup` as `node-ci` does. It allows 600 s,
+4096 MB, 512 PIDs and 4096 MB of disk, because a production build holds Node, its workers and the build output (in the
+`/work` tmpfs, which counts against memory) at once. It installs or checks no browser: tests that drive one need a
+project image that carries the browser matching the project's locked Playwright version. With the network off, a
+build that downloads assets fails; `next/font/google`, for one, fetches its fonts at build time, so serve them with
+`next/font/local` instead.
 
 ## Reading an unknown source tree
 

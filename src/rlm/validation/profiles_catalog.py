@@ -11,6 +11,14 @@ from rlm import __version__
 from rlm.validation.models import ValidationRequest
 from rlm.validation.runner import request_hash
 
+DEFAULT_LIMITS: dict[str, Any] = {
+    "timeout_seconds": 300,
+    "cpus": 2.0,
+    "memory_mb": 2048,
+    "pids": 128,
+    "disk_mb": 2048,
+}
+
 PROFILES: dict[str, dict[str, Any]] = {
     "python-ci": {
         "description": "Prepared Python tests, types, lint and wheel-building tools.",
@@ -19,6 +27,7 @@ PROFILES: dict[str, dict[str, Any]] = {
             "python_modules": ["pytest", "mypy", "ruff", "build", "hatchling"],
             "commands": ["python"],
         },
+        "limits": DEFAULT_LIMITS,
         "default_argv": ["python", "-m", "pytest", "-q"],
         "suggested_checks": [
             ["python", "-m", "pytest", "-q"],
@@ -33,6 +42,34 @@ PROFILES: dict[str, dict[str, Any]] = {
         "requirements": {
             "node_modules": ["typescript", "eslint", "tsup"],
             "commands": ["node", "npm", "git", "tar"],
+        },
+        "limits": DEFAULT_LIMITS,
+        "default_argv": ["npm", "test"],
+        "suggested_checks": [
+            ["npm", "test"],
+            ["npm", "run", "type-check"],
+            ["npm", "run", "lint"],
+            ["npm", "run", "build"],
+        ],
+    },
+    "web-app-ci": {
+        "description": (
+            "Prepared project-locked React app (Next.js, Vite) tests, types, lint and "
+            "production build. No browser: end-to-end tests need a project image with one."
+        ),
+        "runtime_profile": "node",
+        "requirements": {
+            "node_modules": ["react", "react-dom", "typescript", "eslint"],
+            "commands": ["node", "npm", "git"],
+        },
+        # A production build holds Node, its workers and the build output (in the /work
+        # tmpfs, which counts against memory) at once; the 2 GB / 128 PID defaults stop it.
+        "limits": {
+            **DEFAULT_LIMITS,
+            "timeout_seconds": 600,
+            "memory_mb": 4096,
+            "pids": 512,
+            "disk_mb": 4096,
         },
         "default_argv": ["npm", "test"],
         "suggested_checks": [
@@ -78,11 +115,7 @@ def prepare_request(
             "profile": selected["runtime_profile"],
             "argv": selected["default_argv"] if argv is None else argv,
             "requirements": copy.deepcopy(selected["requirements"]),
-            "timeout_seconds": 300,
-            "cpus": 2.0,
-            "memory_mb": 2048,
-            "pids": 128,
-            "disk_mb": 2048,
+            **selected["limits"],
         }
     )
 

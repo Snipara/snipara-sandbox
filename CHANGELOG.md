@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+- Snapshots leave out web build outputs and caches: `.next`, `.turbo`, `.vercel`,
+  `playwright-report`, `test-results` and `storybook-static`, at any depth. A local `.next`
+  weighs one to several gigabytes, so a Next.js workspace was refused for passing the 64 MB
+  budget unless the request excluded it. The snapshot hash of a workspace without these
+  directories is unchanged. As for `node_modules`, the MCP server refuses a workspace that
+  lies inside one of them.
+- New `web-app-ci` profile for React apps (Next.js, Vite): it checks `react`, `react-dom`,
+  `typescript` and `eslint`, not `tsup`, and prepares requests with 600 s, 4096 MB, 512 PIDs
+  and 4096 MB of disk, enough for a production build. It brings no browser.
+- `validation profiles` lists the limits each profile writes into a prepared request.
+  `python-ci` and `node-ci` keep theirs, so their requests keep the same hash.
+
 ## 3.7.0 - 2026-11-27
 
 - A validation request can leave paths out of the snapshot: `exclude` lists workspace-relative

@@ -45,6 +45,14 @@ EXCLUDED_DIRS = frozenset(
         ".ruff_cache",
         "dist",
         "build",
+        # Web build outputs and caches (Next.js, Turborepo, Vercel, Playwright, Storybook): a
+        # local `.next` alone often weighs gigabytes, far over the snapshot byte budget.
+        ".next",
+        ".turbo",
+        ".vercel",
+        "playwright-report",
+        "test-results",
+        "storybook-static",
     }
 )
 SECRET_NAMES = frozenset(

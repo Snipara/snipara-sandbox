@@ -92,7 +92,9 @@ isolation evidence.
 Inputs are copied from a filtered snapshot including authorized uncommitted
 files, not just a commit. `.git`, `.snipara`, environments, common credential
 files, keys and generated dependencies are excluded. All symlinks, hardlinks and special
-files in included sources are refused. Do not keep credentials in ordinary source
+files in included sources are refused. Web build outputs and caches are left out too:
+`.next`, `.turbo`, `.vercel`, `playwright-report`, `test-results` and `storybook-static`,
+at any depth, like `node_modules`, `dist` and `build`. Do not keep credentials in ordinary source
 files; the filtering policy cannot identify all private content automatically.
 Snapshots preserve empty directories and normalize copied permissions for the
 container user, independently of host umask. Streaming descriptor traversal runs
@@ -185,8 +187,30 @@ directory under `/work` for that command (`TMPDIR=/work/.tmp`), keeping `/tmp` f
 ## Profile names
 
 A request's `profile` is `python`, `node` or `mixed`. `validation prepare --profile` takes a catalogue name
-(`python-ci`, `node-ci`; list them with `validation profiles`) and writes the matching request profile: a request
-prepared with `--profile python-ci` records `"profile": "python"`.
+(`python-ci`, `node-ci`, `web-app-ci`; list them with `validation profiles`) and writes the matching request profile: a
+request prepared with `--profile python-ci` records `"profile": "python"`. Each catalogue entry also gives the limits
+`prepare` writes into the request.
+
+`web-app-ci` is for a React app (Next.js, Vite): its tests, types, lint and production build. It checks that the image
+resolves `react`, `react-dom`, `typescript` and `eslint`, and does not require `tsup` as `node-ci` does. It allows
+600 s, 6144 MB, 512 PIDs and 4096 MB of disk. It installs or checks no browser: tests that drive one need a project
+image that carries the browser matching the project's locked Playwright version.
+
+What a React app needs from its image and command:
+
+- **Modules at probe time.** The requirement probe runs before the command, in the image's working directory, so the
+  image must resolve the modules from there: install the project's locked dependencies at `/node_modules`, for example.
+  An image whose command links `node_modules` into `/work` itself cannot pass the module checks; drop
+  `node_modules` from the prepared request's requirements and let the command fail when a module is missing.
+- **Symlinked dependencies.** Turbopack, the default bundler of Next.js 16, does not follow `node_modules` links that
+  point outside `/work` ("Could not find the Next.js package"). Run `next build --webpack`, or keep the dependencies
+  under the workspace.
+- **Node heap.** Node keeps its heap near 2 GB whatever the memory limit; the type check of a large `next build` runs
+  out of it. Set `NODE_OPTIONS=--max-old-space-size=4096` in the command.
+- **Memory.** The build output lives in the `/work` tmpfs, which counts against memory. A Next.js 16 app with a 1.3 GB
+  `.next` peaked at 4.8 GB and 154 PIDs and took 80 s on 2 CPUs; 4096 MB was not enough.
+- **No network.** A build that downloads assets fails. `next/font/google` fetches its fonts at build time: serve them
+  with `next/font/local` instead.
 
 ## Reading an unknown source tree
 

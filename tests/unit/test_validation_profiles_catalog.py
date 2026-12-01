@@ -12,22 +12,63 @@ from rlm.validation.profiles_catalog import inspect_request, prepare_request, va
 
 def test_complete_profiles_are_copied_and_explicit_about_unqualified_tools():
     catalog = validation_profiles()
-    assert set(catalog["profiles"]) == {"python-ci", "node-ci"}
+    assert set(catalog["profiles"]) == {"python-ci", "node-ci", "web-app-ci"}
     assert catalog["requirements_qualified"] is False
     assert catalog["installation_performed"] is False
     catalog["profiles"]["python-ci"]["requirements"]["python_modules"].clear()
-    assert (
-        "build" in validation_profiles()["profiles"]["python-ci"]["requirements"]["python_modules"]
-    )
+    catalog["profiles"]["python-ci"]["limits"]["pids"] = 16
+    fresh = validation_profiles()["profiles"]["python-ci"]
+    assert "build" in fresh["requirements"]["python_modules"]
+    assert fresh["limits"]["pids"] == 128
 
 
-@pytest.mark.parametrize("profile", ["python-ci", "node-ci"])
+@pytest.mark.parametrize("profile", ["python-ci", "node-ci", "web-app-ci"])
 def test_prepare_builds_an_immutable_request_without_executing(tmp_path, profile):
     request = prepare_request(profile, str(tmp_path), "sha256:" + "a" * 64)
     assert request.workspace == str(tmp_path.resolve())
-    assert request.timeout_seconds == 300
     assert request.requirements.model_dump()
     assert inspect_request(request)["execution_authorized"] is False
+    limits = validation_profiles()["profiles"][profile]["limits"]
+    assert {name: getattr(request, name) for name in limits} == limits
+
+
+@pytest.mark.parametrize("profile", ["python-ci", "node-ci"])
+def test_existing_profiles_keep_their_limits_and_request_hash(tmp_path, profile):
+    request = prepare_request(profile, str(tmp_path), "sha256:" + "a" * 64)
+    assert (request.timeout_seconds, request.cpus, request.memory_mb) == (300, 2.0, 2048)
+    assert (request.pids, request.disk_mb) == (128, 2048)
+    explicit = ValidationRequest.model_validate(
+        {
+            "workspace": str(tmp_path),
+            "image": "sha256:" + "a" * 64,
+            "profile": request.profile,
+            "argv": request.argv,
+            "requirements": request.requirements.model_dump(),
+            "timeout_seconds": 300,
+            "cpus": 2.0,
+            "memory_mb": 2048,
+            "pids": 128,
+            "disk_mb": 2048,
+        }
+    )
+    assert inspect_request(request)["request_sha256"] == inspect_request(explicit)["request_sha256"]
+
+
+def test_web_app_profile_checks_react_without_a_browser_and_sizes_for_a_build(tmp_path):
+    profile = validation_profiles()["profiles"]["web-app-ci"]
+    assert profile["runtime_profile"] == "node"
+    modules = profile["requirements"]["node_modules"]
+    assert {"react", "react-dom", "typescript", "eslint"} <= set(modules)
+    assert "tsup" not in modules
+    assert not any("playwright" in name for name in modules)
+    request = prepare_request("web-app-ci", str(tmp_path), "sha256:" + "a" * 64)
+    assert request.profile == "node" and request.argv == ["npm", "test"]
+    assert (request.timeout_seconds, request.memory_mb, request.pids, request.disk_mb) == (
+        600,
+        6144,
+        512,
+        4096,
+    )
 
 
 @pytest.mark.parametrize("image", ["node:latest", "sha256:bad", "-image", ""])

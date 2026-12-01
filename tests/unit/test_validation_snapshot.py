@@ -25,6 +25,39 @@ def test_snapshot_tracks_dirty_sources_and_excludes_secrets(tmp_path):
     assert capture(project)["sha256"] != before["sha256"]
 
 
+def test_web_build_outputs_are_left_out_without_changing_other_hashes(tmp_path):
+    project = tmp_path / "web"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "page.tsx").write_text("export default function Page() {}\n")
+    (project / "packages" / "ui").mkdir(parents=True)
+    clean = capture(project)
+    generated = (
+        ".next/cache/webpack/blob",
+        ".turbo/cache/entry",
+        ".vercel/project.json",
+        "playwright-report/index.html",
+        "test-results/run/trace.zip",
+        "storybook-static/index.html",
+        "packages/ui/.next/server/page.js",
+    )
+    for relative in generated:
+        path = project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"generated")
+    with_outputs = capture(project)
+    assert [item["path"] for item in with_outputs["files"]] == ["src/page.tsx"]
+    assert with_outputs["sha256"] == clean["sha256"]
+    assert set(with_outputs["excluded"]) == {
+        ".next",
+        ".turbo",
+        ".vercel",
+        "playwright-report",
+        "test-results",
+        "storybook-static",
+        "packages/ui/.next",
+    }
+
+
 @pytest.mark.parametrize("directory", [False, True])
 def test_symlinks_never_escape_snapshot(tmp_path, directory):
     project = tmp_path / "project"

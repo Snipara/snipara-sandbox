@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## Unreleased
+## 3.8.0 - 2026-12-01
 
 - Snapshots leave out web build outputs and caches: `.next`, `.turbo`, `.vercel`,
   `playwright-report`, `test-results` and `storybook-static`, at any depth. A local `.next`

@@ -65,7 +65,7 @@ def test_web_app_profile_checks_react_without_a_browser_and_sizes_for_a_build(tm
     assert request.profile == "node" and request.argv == ["npm", "test"]
     assert (request.timeout_seconds, request.memory_mb, request.pids, request.disk_mb) == (
         600,
-        4096,
+        6144,
         512,
         4096,
     )

@@ -63,11 +63,12 @@ PROFILES: dict[str, dict[str, Any]] = {
             "commands": ["node", "npm", "git"],
         },
         # A production build holds Node, its workers and the build output (in the /work
-        # tmpfs, which counts against memory) at once; the 2 GB / 128 PID defaults stop it.
+        # tmpfs, which counts against memory) at once. Measured on a Next.js 16 app with
+        # 2 CPUs: 4.8 GB and 154 PIDs at peak, 80 s, 1.3 GB of .next; 4096 MB ran out.
         "limits": {
             **DEFAULT_LIMITS,
             "timeout_seconds": 600,
-            "memory_mb": 4096,
+            "memory_mb": 6144,
             "pids": 512,
             "disk_mb": 4096,
         },

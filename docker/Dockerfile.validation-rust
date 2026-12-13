@@ -1,0 +1,33 @@
+# Base image for the `rust-ci` validation profile. Explicit preparation only:
+# override RUST_IMAGE with a reviewed digest for distribution, and run jobs on the
+# resulting immutable local image ID.
+#
+#   docker build -f docker/Dockerfile.validation-rust -t snipara-validation-rust .
+#   docker build -f docker/Dockerfile.validation-rust --build-arg TAURI=1 \
+#     -t snipara-validation-rust-tauri .
+#
+# A project image derives from this one and vendors its crates (see
+# docs/repository-validation.md, "Rust projects"): jobs have no network.
+ARG RUST_IMAGE=rust:1.100-bookworm
+FROM ${RUST_IMAGE}
+ARG TAURI=0
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git python3 pkg-config \
+ && if [ "$TAURI" = "1" ]; then apt-get install -y --no-install-recommends \
+      libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+      librsvg2-dev libssl-dev libdbus-1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev; fi \
+ && ln -sf /usr/bin/python3 /usr/local/bin/python \
+ && rm -rf /var/lib/apt/lists/*
+RUN rustup component add clippy rustfmt \
+ && rustc --version > /opt/validation-rust.version \
+ && dpkg-query -W > /opt/validation-system.freeze.txt
+# Jobs run as nobody on a read-only root: CARGO_HOME stays readable in the image,
+# builds stay small enough for the /work tmpfs, and Cargo never reaches the network.
+ENV CARGO_HOME=/usr/local/cargo \
+    CARGO_NET_OFFLINE=true \
+    CARGO_INCREMENTAL=0 \
+    CARGO_PROFILE_DEV_DEBUG=0 \
+    CARGO_PROFILE_TEST_DEBUG=0 \
+    CARGO_TERM_COLOR=never
+USER 65534:65534
+WORKDIR /work

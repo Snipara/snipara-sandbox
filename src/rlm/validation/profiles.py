@@ -9,9 +9,13 @@ from rlm.validation.models import ValidationRequest
 
 
 def runtime_commands(request: ValidationRequest) -> list[str]:
-    commands = {"python": ["python"], "node": ["node", "npm"], "mixed": ["python", "node", "npm"]}[
-        request.profile
-    ].copy()
+    commands = {
+        "python": ["python"],
+        "node": ["node", "npm"],
+        "mixed": ["python", "node", "npm"],
+        # The collector reads outputs with Python whenever the profile is not Node.
+        "rust": ["cargo", "rustc", "python"],
+    }[request.profile].copy()
     if request.argv[0] == "pnpm":
         commands.append("pnpm")
     if request.requirements.python_modules and "python" not in commands:

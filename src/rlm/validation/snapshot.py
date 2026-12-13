@@ -48,6 +48,8 @@ EXCLUDED_DIRS = frozenset(
         # Web build outputs and caches (Next.js, Turborepo, Vercel, Playwright, Storybook): a
         # local `.next` alone often weighs gigabytes, far over the snapshot byte budget.
         ".next",
+        # Cargo build output: a Tauri app's `target` holds tens of gigabytes.
+        "target",
         ".turbo",
         ".vercel",
         "playwright-report",
@@ -84,6 +86,31 @@ MAX_BYTES = 64 * 1024 * 1024
 
 class SnapshotCancelledError(RuntimeError):
     """The owner cancelled a source capture."""
+
+
+# Agent worktrees (Claude Code, Codex) live under these folders; a workspace may be reached
+# through them even though the folders themselves are never copied.
+WORKTREE_PARENTS = frozenset({".claude", ".codex"})
+
+
+def traverses_excluded(parts: tuple[str, ...]) -> bool:
+    """Whether a path between the root and a workspace crosses an excluded directory.
+
+    `<.claude|.codex>/worktrees/<name>` is allowed; every other excluded name is refused.
+    """
+    index = 0
+    while index < len(parts):
+        if (
+            parts[index].lower() in WORKTREE_PARENTS
+            and index + 2 < len(parts)
+            and parts[index + 1] == "worktrees"
+        ):
+            index += 2
+            continue
+        if excluded(parts[index]):
+            return True
+        index += 1
+    return False
 
 
 def excluded(name: str) -> bool:

@@ -435,7 +435,7 @@ export interface RepositoryValidationRequest {
   workspace: string;
   argv: string[];
   image: string;
-  profile?: 'python' | 'node' | 'mixed';
+  profile?: 'python' | 'node' | 'mixed' | 'rust';
   cwd?: string;
   timeout_seconds?: number;
   cpus?: number;

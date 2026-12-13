@@ -24,7 +24,7 @@ Create a request JSON with an absolute workspace:
 ```
 
 Profiles: `python` requires Python, `node` requires Node/npm, `mixed` requires
-both. A `pnpm` command also requires pnpm. Version probes run in the isolated
+both, `rust` requires Cargo, rustc and Python (the collector reads outputs with it). A `pnpm` command also requires pnpm. Version probes run in the isolated
 job and their output is recorded. Dependencies and lockfiles are source inputs;
 prepare an image explicitly from reviewed lockfiles before testing. A missing
 dependency is not silently installed. `docker/Dockerfile.validation` is a base
@@ -186,8 +186,8 @@ directory under `/work` for that command (`TMPDIR=/work/.tmp`), keeping `/tmp` f
 
 ## Profile names
 
-A request's `profile` is `python`, `node` or `mixed`. `validation prepare --profile` takes a catalogue name
-(`python-ci`, `node-ci`, `web-app-ci`; list them with `validation profiles`) and writes the matching request profile: a
+A request's `profile` is `python`, `node`, `mixed` or `rust`. `validation prepare --profile` takes a catalogue name
+(`python-ci`, `node-ci`, `web-app-ci`, `rust-ci`; list them with `validation profiles`) and writes the matching request profile: a
 request prepared with `--profile python-ci` records `"profile": "python"`. Each catalogue entry also gives the limits
 `prepare` writes into the request.
 
@@ -260,3 +260,27 @@ and lot; execution receipts still bind the exact command and artifacts.
 Consumers independently compute the expected scope from the supplied request;
 returned hashes are never their own authority. Cross-language vectors are in
 `contracts/validation-scope-v2.json`. Older candidate scope hashes are invalidated.
+
+## Rust projects
+
+`rust-ci` runs `cargo test --locked --offline` and suggests Clippy, `cargo fmt --check` and `cargo build`, all
+offline. It allows 900 s, 4 CPUs, 8192 MB, 512 PIDs and 4096 MB of disk. Jobs have no network, so the crates must
+already be in the image:
+
+1. Build the base image from `docker/Dockerfile.validation-rust`. It sets `CARGO_HOME=/usr/local/cargo`,
+   `CARGO_NET_OFFLINE=true`, no incremental build and no debug info, so that the build output fits in the `/work`
+   tmpfs. With `--build-arg TAURI=1` it adds the Linux libraries a Tauri 2 app links against (WebKitGTK 4.1, GTK 3,
+   librsvg, OpenSSL, D-Bus).
+2. Derive a project image that copies only `Cargo.toml` and `Cargo.lock`, adds empty stub targets and runs
+   `cargo fetch --locked` as root, then makes `CARGO_HOME` world-readable. Cargo then reads the registry on the
+   read-only root without writing to it.
+3. Run with the image ID and `cwd` set to the crate's folder.
+
+`target` is left out of snapshots at any depth: a local Cargo build weighs gigabytes. On a Tauri 2 app with 562
+locked crates, the full debug build and tests took 58 s on 4 CPUs and left 2.0 GB in `target`.
+
+## Agent worktrees
+
+The MCP server refuses a workspace reached through an excluded directory (`.ssh`, `node_modules`, `.claude` and so
+on), with one exception: `.claude/worktrees/<name>` and `.codex/worktrees/<name>`, where Claude Code and Codex keep
+their git worktrees. Those folders are still never copied when they sit inside a workspace.

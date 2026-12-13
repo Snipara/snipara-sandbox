@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## Unreleased
+## 3.9.0 - 2026-12-13
 
 - New `rust` request profile and `rust-ci` catalogue entry: `cargo test --locked --offline`, with Clippy,
   rustfmt and build as suggested checks, 900 s, 4 CPUs, 8192 MB, 512 PIDs and 4096 MB of disk. The requirements

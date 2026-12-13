@@ -30,7 +30,7 @@ from rlm.validation.runner import (
     verify,
     with_output_tail,
 )
-from rlm.validation.snapshot import excluded, pin_directory_bounded
+from rlm.validation.snapshot import pin_directory_bounded, traverses_excluded
 
 NAMES = {
     "validation_profiles",
@@ -159,7 +159,7 @@ async def handle(name: str, arguments: dict[str, Any], root: Path) -> CallToolRe
                     f"({root}); start the server from a folder that contains the workspace, "
                     "or set SNIPARA_SANDBOX_VALIDATION_WORKSPACE to one, then reconnect"
                 )
-            if any(excluded(part) for part in workspace.relative_to(root).parts):
+            if traverses_excluded(workspace.relative_to(root).parts):
                 raise ValueError("workspace traverses an excluded source directory")
             acquisition = asyncio.create_task(
                 asyncio.to_thread(pin_directory_bounded, workspace, root=root)

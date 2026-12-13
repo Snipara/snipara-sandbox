@@ -331,3 +331,14 @@ def test_bounded_capture_reports_the_reason_not_a_traceback(tmp_path):
     assert snapshot.capture_bounded(tmp_path, deadline=time.monotonic() + 30, exclude=["link"])[
         "excluded"
     ] == ["link"]
+
+
+def test_traversal_rule_allows_only_named_agent_worktrees():
+    from rlm.validation.snapshot import excluded, traverses_excluded
+
+    assert excluded("target")
+    assert not traverses_excluded(("repo", ".claude", "worktrees", "name"))
+    assert not traverses_excluded(("repo", ".codex", "worktrees", "name", "app"))
+    assert traverses_excluded(("repo", ".claude", "worktrees"))
+    assert traverses_excluded(("repo", ".claude", "projects", "name"))
+    assert traverses_excluded(("repo", ".claude", "worktrees", ".ssh"))

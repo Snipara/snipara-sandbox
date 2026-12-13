@@ -12,7 +12,7 @@ from rlm.validation.profiles_catalog import inspect_request, prepare_request, va
 
 def test_complete_profiles_are_copied_and_explicit_about_unqualified_tools():
     catalog = validation_profiles()
-    assert set(catalog["profiles"]) == {"python-ci", "node-ci", "web-app-ci"}
+    assert set(catalog["profiles"]) == {"python-ci", "node-ci", "web-app-ci", "rust-ci"}
     assert catalog["requirements_qualified"] is False
     assert catalog["installation_performed"] is False
     catalog["profiles"]["python-ci"]["requirements"]["python_modules"].clear()
@@ -22,7 +22,7 @@ def test_complete_profiles_are_copied_and_explicit_about_unqualified_tools():
     assert fresh["limits"]["pids"] == 128
 
 
-@pytest.mark.parametrize("profile", ["python-ci", "node-ci", "web-app-ci"])
+@pytest.mark.parametrize("profile", ["python-ci", "node-ci", "web-app-ci", "rust-ci"])
 def test_prepare_builds_an_immutable_request_without_executing(tmp_path, profile):
     request = prepare_request(profile, str(tmp_path), "sha256:" + "a" * 64)
     assert request.workspace == str(tmp_path.resolve())
@@ -69,6 +69,20 @@ def test_web_app_profile_checks_react_without_a_browser_and_sizes_for_a_build(tm
         512,
         4096,
     )
+
+
+def test_rust_profile_runs_cargo_offline_and_probes_the_collector_python(tmp_path):
+    from rlm.validation.profiles import probe_script, runtime_commands
+
+    request = prepare_request("rust-ci", str(tmp_path), "sha256:" + "a" * 64)
+    assert request.profile == "rust"
+    assert request.argv == ["cargo", "test", "--locked", "--offline"]
+    assert runtime_commands(request) == ["cargo", "rustc", "python"]
+    assert "cargo --version" in probe_script(request)
+    assert (request.timeout_seconds, request.cpus, request.memory_mb) == (900, 4.0, 8192)
+    assert (request.pids, request.disk_mb) == (512, 4096)
+    checks = validation_profiles()["profiles"]["rust-ci"]["suggested_checks"]
+    assert all("--offline" in check for check in checks if check[1] != "fmt")
 
 
 @pytest.mark.parametrize("image", ["node:latest", "sha256:bad", "-image", ""])

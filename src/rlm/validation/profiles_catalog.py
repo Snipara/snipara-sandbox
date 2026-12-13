@@ -80,6 +80,30 @@ PROFILES: dict[str, dict[str, Any]] = {
             ["npm", "run", "build"],
         ],
     },
+    "rust-ci": {
+        "description": (
+            "Prepared Cargo tests, Clippy, rustfmt and build, offline against crates already "
+            "fetched or vendored in the image. A Tauri app also needs its Linux GUI libraries."
+        ),
+        "runtime_profile": "rust",
+        "requirements": {"commands": ["cargo", "rustc", "python"]},
+        # The build output lands in the /work tmpfs, which counts against memory.
+        "limits": {
+            **DEFAULT_LIMITS,
+            "timeout_seconds": 900,
+            "cpus": 4.0,
+            "memory_mb": 8192,
+            "pids": 512,
+            "disk_mb": 4096,
+        },
+        "default_argv": ["cargo", "test", "--locked", "--offline"],
+        "suggested_checks": [
+            ["cargo", "test", "--locked", "--offline"],
+            ["cargo", "clippy", "--locked", "--offline", "--all-targets", "--", "-D", "warnings"],
+            ["cargo", "fmt", "--check"],
+            ["cargo", "build", "--locked", "--offline"],
+        ],
+    },
 }
 
 

@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+- New `rust` request profile and `rust-ci` catalogue entry: `cargo test --locked --offline`, with Clippy,
+  rustfmt and build as suggested checks, 900 s, 4 CPUs, 8192 MB, 512 PIDs and 4096 MB of disk. The requirements
+  probe checks `cargo`, `rustc` and the Python the collector uses.
+- `docker/Dockerfile.validation-rust` prepares the base image, with `TAURI=1` for Tauri 2 apps.
+  `docs/repository-validation.md` explains how to vendor a project's crates, since jobs have no network.
+- Snapshots leave out `target` at any depth (Cargo build output).
+- The MCP server accepts a workspace inside `.claude/worktrees/<name>` or `.codex/worktrees/<name>`. Every
+  agent worktree was refused before, with "workspace traverses an excluded source directory".
+
 ## 3.8.0 - 2026-12-01
 
 - Snapshots leave out web build outputs and caches: `.next`, `.turbo`, `.vercel`,

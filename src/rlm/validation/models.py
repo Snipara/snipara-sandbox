@@ -45,7 +45,7 @@ class ValidationRequest(BaseModel):
     workspace: str
     argv: list[str] = Field(min_length=1, max_length=128)
     image: str = Field(min_length=1, max_length=512)
-    profile: Literal["python", "node", "mixed"] = "python"
+    profile: Literal["python", "node", "mixed", "rust"] = "python"
     cwd: str = "."
     timeout_seconds: int = Field(default=120, ge=1, le=900)
     cpus: float = Field(default=2.0, ge=0.01, le=8)

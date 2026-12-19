@@ -336,3 +336,37 @@ def test_real_final_log_bytes_stay_bounded_after_redaction(tmp_path):
     result = run(request, tmp_path / "runs")
     assert result["status"] == "passed" and result["logs_truncated"], result
     assert (tmp_path / "runs" / result["run_id"] / "output.log").stat().st_size <= 65536
+
+
+def test_real_transient_full_mount_and_error_beyond_stored_prefix(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "check.py").write_text(
+        """import errno, os, time
+print('a' * 80000)
+print('ERROR: first cause token=private')
+print('b' * 9000, flush=True)
+with open('/tmp/fill', 'wb', buffering=0) as f:
+    try:
+        while True:
+            f.write(b'x' * 65536)
+    except OSError as exc:
+        assert exc.errno == errno.ENOSPC
+        time.sleep(1)
+os.unlink('/tmp/fill')
+print('second error')
+raise SystemExit(7)
+"""
+    )
+    request = ValidationRequest(
+        workspace=str(project), argv=["python", "check.py"], image="python:3.11-slim"
+    )
+    store = tmp_path / "runs"
+    result = run(request, store)
+    assert result["status"] == "failed" and result["exit_code"] == 7
+    assert result["stage"] == "command_execution" and result["cleanup_complete"]
+    assert result["first_error"] == "ERROR: first cause token=[REDACTED]"
+    peak = result["storage_peaks"]["/tmp"]
+    assert peak["full"] and peak["peak_bytes"] == peak["capacity_bytes"]
+    assert result["logs_truncated"]
+    assert result["first_error"] in (store / result["run_id"] / "output.log").read_text()

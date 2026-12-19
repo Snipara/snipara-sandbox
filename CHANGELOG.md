@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 3.9.1 - 2026-12-20
+
+- Docker validation reports sampled temporary storage peaks by mount and retains
+  a bounded first error excerpt on command failure. A nonzero exit is attributed
+  to command execution even when the runner subsequently collects artifacts.
+
 ## 3.9.0 - 2026-12-13
 
 - New `rust` request profile and `rust-ci` catalogue entry: `cargo test --locked --offline`, with Clippy,

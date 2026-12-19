@@ -85,6 +85,68 @@ def redact(value: str) -> str:
     return re.sub(r"(?i)(--(?:api-key|token|password|secret)\s+)[^\s]+", r"\1[REDACTED]", value)
 
 
+# Scan a larger bounded prefix on failure, without raising the stored log limit.
+FAILURE_SCAN = 1024 * 1024
+ERROR_MARKER = re.compile(
+    r"\b(?:error|fatal|fail(?:ed|ure)?|traceback|panic|enospc|no space left on device)"
+    r"\b|\b\w+Error:",
+    re.IGNORECASE,
+)
+
+
+def _record_log(receipt: dict[str, Any], output: bytes) -> bytes:
+    failed = receipt["status"] == "failed"
+    limit = FAILURE_SCAN if failed else MAX_LOG
+    text = redact(output[:limit].decode("utf-8", errors="replace"))
+    encoded = text.encode()
+    receipt["logs_truncated"] = len(output) > MAX_LOG or len(encoded) > MAX_LOG
+    log = encoded[:MAX_LOG]
+    if failed:
+        match = ERROR_MARKER.search(text)
+        if match:
+            start = max(text.rfind("\n", 0, match.start()) + 1, match.start() - 120)
+            excerpt = text[start : start + 512].split("\n", 1)[0].strip()
+            receipt["first_error"] = excerpt
+            if excerpt.encode() not in log:
+                suffix = b"\n[... first error ...]\n" + excerpt.encode()
+                log = log[: MAX_LOG - len(suffix)] + suffix
+    return log.decode("utf-8", errors="ignore").encode()
+
+
+def _sample_disk(peaks: dict[str, Any], line: bytes) -> None:
+    fields = line.split()
+    if len(fields) != 6 or fields[-1] not in (b"/tmp", b"/work", b"/dev/shm"):
+        return
+    if not all(value.isdigit() and len(value) <= 12 for value in fields[1:4]):
+        return
+    capacity, used, available = (int(value) * 1024 for value in fields[1:4])
+    mount = fields[-1].decode()
+    if capacity > 0 and used <= capacity and used >= peaks.get(mount, {}).get("peak_bytes", 0):
+        peaks[mount] = {"peak_bytes": used, "capacity_bytes": capacity, "full": available == 0}
+
+
+def _observe_disk(client: Any, container_id: str, peaks: dict[str, Any]) -> None:
+    """Stream mount samples out of band so a full tmpfs cannot erase the observation."""
+    script = "while df -Pk /tmp /work /dev/shm; do sleep 0.2 || break; done"
+    try:
+        job = client.api.exec_create(container_id, ["/bin/sh", "-c", script], stderr=False)
+        stream = client.api.exec_start(job["Id"], stream=True)
+        pending = b""
+        try:
+            for chunk in stream:
+                lines = (pending + chunk).split(b"\n")
+                pending = lines.pop()
+                if len(pending) > 1024:
+                    break
+                for line in lines:
+                    _sample_disk(peaks, line)
+        finally:
+            stream.close()
+    except Exception:
+        # Removal ends the stream. Missing utilities or samples cannot decide a run.
+        return
+
+
 def redact_argv(argv: list[str]) -> list[str]:
     display = []
     secret_next = False
@@ -693,6 +755,8 @@ def run(
                         pass
                     return
 
+    sampler = None
+    peaks: dict[str, Any] = {}
     watcher = threading.Thread(target=monitor, daemon=True)
     try:
         watcher.start()
@@ -818,6 +882,10 @@ def run(
                 receipt["reason_code"] = "requirements_unsatisfied"
             else:
                 phases.enter("command_execution")
+                sampler = threading.Thread(
+                    target=_observe_disk, args=(client, container.id, peaks), daemon=True
+                )
+                sampler.start()
                 code = _execute(
                     container,
                     client,
@@ -835,17 +903,12 @@ def run(
                         "validation-output",
                         request.profile,
                         client,
-                        MAX_LOG,
+                        FAILURE_SCAN if code else MAX_LOG,
                         truncate=True,
                         deadline=deadline,
                         cancelled=cancelled,
                     )
-                    receipt["logs_truncated"] = len(output) > MAX_LOG
-                    encoded = redact(output[:MAX_LOG].decode("utf-8", errors="replace")).encode(
-                        "utf-8"
-                    )
-                    receipt["logs_truncated"] = receipt["logs_truncated"] or len(encoded) > MAX_LOG
-                    final_log = encoded[:MAX_LOG].decode("utf-8", errors="ignore").encode("utf-8")
+                    final_log = _record_log(receipt, output)
                     directory.write("output.log", final_log)
                     receipt["log_sha256"] = hashlib.sha256(final_log).hexdigest()
                 except Exception as error:
@@ -882,7 +945,7 @@ def run(
     except KeyboardInterrupt:
         receipt["status"] = "cancelled"
     finally:
-        failed_stage = phases.stage
+        failed_stage = "command_execution" if receipt["status"] == "failed" else phases.stage
         phases.enter("cleanup")
         if container is not None:
             try:
@@ -911,6 +974,10 @@ def run(
                 receipt["cleanup_complete"] = False
                 receipt["cleanup_error"] = redact(str(error))[:2000]
         monitor_stop.set()
+        if sampler is not None and sampler.ident is not None:
+            sampler.join(timeout=1)
+            if peaks:
+                receipt["storage_peaks"] = peaks.copy()
         watcher.join(timeout=12)
         if abort.get("reason"):
             receipt["status"] = abort["reason"]

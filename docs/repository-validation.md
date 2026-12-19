@@ -236,6 +236,22 @@ to be executed.
 This is a static reading aid (inventory of binaries, dependency sources, endpoints, privileged calls). It says
 nothing about a released binary that was not built from that tree.
 
+## Temporary storage and failed output
+
+When the image provides POSIX df and fractional sleep, the Docker runner samples
+/work, /tmp and /dev/shm about every 200 ms. Each observed mount in `storage_peaks`
+reports `peak_bytes`, `capacity_bytes` and whether available blocks reached zero
+(`full`). Values include files created by the runner. Short spikes can escape
+sampling. Missing observations mean unknown. These diagnostics do not establish
+why a command failed or change the configured disk budget.
+
+For nonzero exits, the runner looks for the first common error marker in up to
+1 MiB of merged output. If found, `first_error` holds up to 512 characters after
+the normal redaction pass. When the marker falls beyond the retained prefix,
+the runner reserves room for the excerpt in the same 64 KiB hashed log.
+Treat this hint as untrusted command text. A timeout or missing output file may
+leave no excerpt. The original exit code remains authoritative.
+
 ## Harness integration
 
 Companion consumes the public CLI as an adapter. Probe capabilities
